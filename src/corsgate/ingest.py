@@ -21,6 +21,7 @@ from . import Budget
 
 STAMP_LO = 1600000000
 STAMP_HI = 1900000000
+STAMP_DIGITS = 10
 PATH_MAX = 120
 HEADERS_MAX = 8
 EXPOSURE_MAX = 96
@@ -33,7 +34,6 @@ _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _HOST = re.compile(r"^%s(?:\.%s)+$" % (_LABEL, _LABEL))
 _QUAD = re.compile(r"^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$")
 _HEADER = re.compile(r"^[a-z0-9-]{1,32}$")
-_PATH = re.compile(r"^/[!-~]*$")
 
 
 def _quad(text):
@@ -45,7 +45,7 @@ def _quad(text):
 
 def split_origin(origin):
     """Return ``(host, port)`` for an origin, or ``None`` when it is not one."""
-    lowered = origin
+    lowered = origin.lower()
     for scheme in ("https://", "http://"):
         if lowered.startswith(scheme):
             rest = lowered[len(scheme):]
@@ -81,10 +81,13 @@ def score_of(method, host, path, headers, credentials):
     for name in headers:
         if name in SENSITIVE:
             sensitive += 1
-    total = METHOD_WEIGHT.get(method, 0) + 2 * sensitive + (6 if path == "/" else 0)
-    if credentials:
-        total += 5
-    return total
+    return (
+        METHOD_WEIGHT.get(method, 0)
+        + 8 * sensitive
+        + (6 if path == "/" else 0)
+        + (15 if credentials else 0)
+        + (12 if _quad(host) else 0)
+    )
 
 
 def parse(lines, budget=None):
@@ -103,11 +106,11 @@ def parse(lines, budget=None):
             refuse("bad_fields")
             continue
         stamp_text, method, origin, path, header_text, flag = parts
-        if not stamp_text.isdigit():
+        if len(stamp_text) != STAMP_DIGITS or not stamp_text.isdigit():
             refuse("bad_stamp")
             continue
         stamp = int(stamp_text)
-        if stamp > STAMP_HI:
+        if not STAMP_LO <= stamp <= STAMP_HI:
             refuse("bad_stamp")
             continue
         method = method.upper()
@@ -122,7 +125,7 @@ def parse(lines, budget=None):
         if not (_HOST.match(host) or _quad(host)):
             refuse("bad_origin")
             continue
-        if len(path) > PATH_MAX or not _PATH.match(path):
+        if len(path) > PATH_MAX or not path.startswith("/") or " " in path:
             refuse("bad_path")
             continue
         if header_text == "-":
@@ -155,6 +158,5 @@ def parse(lines, budget=None):
             "headers": headers,
             "credentials": credentials,
             "exposure": score_of(method, host, path, headers, credentials),
-            "raw": line.strip(),
         })
     return records, reasons

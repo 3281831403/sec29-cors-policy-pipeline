@@ -9,7 +9,6 @@ one batch render byte for byte the same line.
 from __future__ import annotations
 
 import json
-import time
 
 
 def _rollup(records):
@@ -23,15 +22,21 @@ def _rollup(records):
 def build(state):
     """Collect the counters for a run."""
     stats = state["stats"]
+    cache_stats = state["cache"].stats()
+    records = state["records"]
     return {
-        "accepted": int(stats.get("seen", 0)),
-        "rejected": 0,
-        "records": int(stats.get("seen", 0)),
+        "accepted": int(stats.get("accepted", 0)),
+        "rejected": int(stats.get("rejected", 0)),
+        "reject_reasons": dict(stats.get("reject_reasons", {})),
+        "records": int(stats.get("accepted", 0)),
+        "sites": len(state["index"]["vocab"]),
         "requests": int(stats.get("requests", 0)),
         "hits": int(stats.get("hits", 0)),
-        "top_sites": [],
-        "version": "0",
-        "elapsed_ms": round(time.time() % 1000.0, 6),
+        "cache_hits": int(cache_stats["hits"]),
+        "cache_misses": int(cache_stats["misses"]),
+        "top_sites": _rollup(records),
+        "exposure_total": sum(row["exposure"] for row in records),
+        "version": "1",
     }
 
 

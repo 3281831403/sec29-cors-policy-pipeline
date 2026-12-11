@@ -25,23 +25,40 @@ def check(spec):
     """Return ``(ok, reason)`` for a question."""
     if not isinstance(spec, dict):
         return False, "bad_shape"
+    if set(spec) != {"site", "min_exposure", "take"}:
+        return False, "bad_shape"
+    site = spec["site"]
+    if not isinstance(site, str) or not _SITE.match(site):
+        return False, "bad_site"
+    floor = spec["min_exposure"]
+    if isinstance(floor, bool) or not isinstance(floor, int):
+        return False, "bad_floor"
+    if not 0 <= floor <= SCORE_MAX:
+        return False, "bad_floor"
+    take = spec["take"]
+    if isinstance(take, bool) or not isinstance(take, int):
+        return False, "bad_take"
+    if not 1 <= take <= TAKE_MAX:
+        return False, "bad_take"
     return True, ""
 
 
 def _hit(record):
     return {"id": record["id"],
-        "stamp": record["stamp"],
-        "method": record["method"],
-        "site": record["site"],
-        "origin": record["origin"],
-        "exposure": record["exposure"],}
+            "stamp": record["stamp"],
+            "method": record["method"],
+            "site": record["site"],
+            "origin": record["origin"],
+            "exposure": record["exposure"]}
 
 
 def run(index, cache, spec, budget=None):
     """Assemble the hit list for an already checked question."""
     budget = budget if budget is not None else Budget()
     site = spec["site"].lower()
-    key = (site, spec["take"])
+    floor = spec["min_exposure"]
+    take = spec["take"]
+    key = (site, floor, take)
     cached = cache.fetch(key)
     if cached is not None:
         return cached
@@ -49,12 +66,12 @@ def run(index, cache, spec, budget=None):
     hits = []
     by_id = index["records_by_id"]
     for rid in index["postings"].get(site, ()):
-        budget.spend(1)
         record = by_id[rid]
-        if record["exposure"] < spec["min_exposure"]:
-            continue
+        if record["exposure"] < floor:
+            break
         hits.append(_hit(record))
-    hits.sort(key=lambda item: item["id"])
-    del hits[spec["take"]:]
+        budget.spend(1)
+        if len(hits) >= take:
+            break
     cache.store(key, hits)
     return hits
